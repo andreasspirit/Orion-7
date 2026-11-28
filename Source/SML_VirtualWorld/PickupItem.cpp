@@ -1,10 +1,13 @@
 // PickupItem.cpp
+
 #include "PickupItem.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "GameStateManager.h"
+#include "Engine/GameInstance.h"
 
 APickupItem::APickupItem()
 {
@@ -44,20 +47,24 @@ void APickupItem::OnPickedUp_Implementation(APawn* InstigatorPawn)
 		return;
 	}
 
-	// Add the inventory tag to the player controller
-	APlayerController* PC = Cast<APlayerController>(InstigatorPawn->GetController());
-	if (PC)
-	{
-		// Store the item tag on the player controller using tags
-		PC->Tags.AddUnique(InventoryTag);
+	// Add the inventory tag to the instigator pawn
+	InstigatorPawn->Tags.AddUnique(InventoryTag);
 
-		UE_LOG(LogTemp, Log, TEXT("Player picked up: %s (tag: %s)"),
-			*ItemName, *InventoryTag.ToString());
+	if(UGameInstance* GI = GetGameInstance())
+	{
+		if(UGameStateManager* State = GI->GetSubsystem<UGameStateManager>())
+		{
+			State->AddItem(ItemName);
+		}
 	}
+
+
 	if (PickupSound)
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, PickupSound, GetActorLocation());
-	}
+	}		
+	UE_LOG(LogTemp, Log, TEXT("Player picked up: %s (tag: %s)"),
+			*ItemName, *InventoryTag.ToString());
 	// Destroy the pickup actor from the world
 	Destroy();
 }

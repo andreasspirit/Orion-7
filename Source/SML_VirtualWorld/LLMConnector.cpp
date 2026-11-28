@@ -9,6 +9,9 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonWriter.h"
 #include "Serialization/JsonSerializer.h"
+#include "GameStateManager.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
 
 ULLMConnector::ULLMConnector()
 {
@@ -96,6 +99,24 @@ FString ULLMConnector::BuildRequestJSON(const FString& SystemPrompt, UDialogueWi
 	TSharedPtr<FJsonObject> RootObject = MakeShared<FJsonObject>();
 	TArray<TSharedPtr<FJsonValue>> MessagesArray;
 
+	// Build the system prompt: Jarvis's personality + the live game state
+	FString FullSystemPrompt = SystemPrompt;
+
+	if (UWorld* World = GetWorld())
+	{
+		if (UGameInstance* GI = World->GetGameInstance())
+		{
+			if (UGameStateManager* State = GI->GetSubsystem<UGameStateManager>())
+			{
+				// Game state goes at the END of the prompt, closest to the player's question
+				FullSystemPrompt += TEXT("\n\n");
+				FullSystemPrompt += State->BuildContextString();
+				FullSystemPrompt += TEXT("\nBase your answer on this game state. Only mention rooms, items and objectives that appear in it or in your instructions.");
+			}
+		}
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("LLMConnector system prompt:\n%s"), *FullSystemPrompt);
 	// Add system prompt
 	TSharedPtr<FJsonObject> SystemMsg = MakeShared<FJsonObject>();
 	SystemMsg->SetStringField(TEXT("role"), TEXT("system"));
