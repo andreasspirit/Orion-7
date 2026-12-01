@@ -5,6 +5,16 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "GameStateManager.generated.h"
 
+
+
+
+
+struct FEscapeStep
+{
+	FString CompletedWhen;
+	FString Hint;
+};	
+
 /**
  * Tracks what is happening in the game so the AI companion can be told about it.
  * One instance exists for the whole game (created automatically by Unreal).
@@ -45,6 +55,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Game State")
 	void ResetState();
 
+	/** Returns a hint for the next step the player should take to escape. */ 
+	UFUNCTION(BlueprintCallable, Category = "Game State")
+	FString GetNextStep() const;
+
 	/** Builds the text block that gets added to the companion's system prompt. */
 	UFUNCTION(BlueprintPure, Category = "Game State")
 	FString BuildContextString() const;
@@ -61,6 +75,8 @@ private:
 	TArray<FString> Inventory;
 	TArray<FString> RecentEvents;
 	bool bThreatNearby = false;
+
+	TArray<FEscapeStep> EscapeSteps;
 
 	/** Only the latest events are kept so the prompt stays short (faster responses). */
 	static constexpr int32 MaxRecentEvents = 5;

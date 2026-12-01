@@ -5,6 +5,22 @@
 void UGameStateManager::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+
+
+	// The escape route, in order.
+	// First value: the ItemName of a pickup or the ObjectiveName of a door that marks the step as done.
+	// Second value: what Jarvis should guide the player to do while that step is unfinished.
+	// Steps for rooms that are not built yet are already listed; they simply wait until reached.
+	EscapeSteps = {
+		{ TEXT("Access Card"),                      TEXT("Find the access card hidden in the Emergency Exit Room.") },
+		{ TEXT("Unlocked the emergency exit door"), TEXT("Use the access card on the exit door of the Emergency Exit Room.") },
+		{ TEXT("Fuse"),                             TEXT("Go through Corridor A to the Reactor Room and find the fuse.") },
+		{ TEXT("Restored reactor power"),           TEXT("Install the fuse in the reactor panel to restore power.") },
+		{ TEXT("Medbay Access Code"),               TEXT("Get the access code from the terminal in the Research Lab.") },
+		{ TEXT("Oxygen Canister"),                  TEXT("Unlock the Medbay and take the oxygen canister.") },
+		{ TEXT("Launched the shuttle"),             TEXT("Go to the Shuttle Bay and activate the launch sequence.") },
+	};
+
 	ResetState();
 	UE_LOG(LogTemp, Log, TEXT("GameStateManager initialised"));
 }
@@ -24,8 +40,9 @@ void UGameStateManager::SetCurrentArea(const FString& AreaName, const FString& A
 	ShowDebug(FString::Printf(TEXT("Area: %s"), *AreaName));
 }
 
-void UGameStateManager::CompleteObjective(const FString& Objective)
+void UGameStateManager::CompleteObjective(const FString& InObjective)
 {
+	const FString Objective = InObjective.TrimStartAndEnd();
 	if (!CompletedObjectives.Contains(Objective))
 	{
 		CompletedObjectives.Add(Objective);
@@ -34,8 +51,9 @@ void UGameStateManager::CompleteObjective(const FString& Objective)
 	}
 }
 
-void UGameStateManager::AddItem(const FString& ItemName)
+void UGameStateManager::AddItem(const FString& InItemName)
 {
+	const FString ItemName = InItemName.TrimStartAndEnd();
 	if (!Inventory.Contains(ItemName))
 	{
 		Inventory.Add(ItemName);
@@ -80,6 +98,22 @@ void UGameStateManager::ResetState()
 	bThreatNearby = false;
 }
 
+FString UGameStateManager::GetNextStep() const
+{
+	for (const FEscapeStep& Step : EscapeSteps)
+	{
+		// FString comparison is case-insensitive, so "Access Card" matches "access card"
+		const bool bDone = Inventory.Contains(Step.CompletedWhen)
+			|| CompletedObjectives.Contains(Step.CompletedWhen);
+
+		if (!bDone)
+		{
+			return Step.Hint;
+		}
+	}
+	return TEXT("All steps are complete. The player has escaped.");
+}
+
 FString UGameStateManager::BuildContextString() const
 {
 	auto JoinOrNone = [](const TArray<FString>& List)
@@ -101,6 +135,7 @@ FString UGameStateManager::BuildContextString() const
 	Context += FString::Printf(TEXT("- Completed objectives: %s\n"), *JoinOrNone(CompletedObjectives));
 	Context += FString::Printf(TEXT("- Alien nearby: %s\n"), bThreatNearby ? TEXT("YES") : TEXT("no"));
 	Context += FString::Printf(TEXT("- Recent events: %s\n"), *JoinOrNone(RecentEvents));
+	Context += FString::Printf(TEXT("- Next step hint: %s\n"), *GetNextStep());
 	return Context;
 }
 

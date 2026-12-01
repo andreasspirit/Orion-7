@@ -92,44 +92,51 @@ void ULLMConnector::SendConversation(const FString& SystemPrompt, UDialogueWidge
 
 	HttpRequest->ProcessRequest();
 }
-
 FString ULLMConnector::BuildRequestJSON(const FString& SystemPrompt, UDialogueWidget* DialogueWidget) const
 {
-	// Build the messages array
 	TSharedPtr<FJsonObject> RootObject = MakeShared<FJsonObject>();
 	TArray<TSharedPtr<FJsonValue>> MessagesArray;
 
-	// Build the system prompt: Jarvis's personality + the live game state
-	FString FullSystemPrompt = SystemPrompt;
+	// 1. System prompt: Jarvis's personality and the facility only (never changes)
+	TSharedPtr<FJsonObject> SystemMsg = MakeShared<FJsonObject>();
+	SystemMsg->SetStringField(TEXT("role"), TEXT("system"));
+	SystemMsg->SetStringField(TEXT("content"), SystemPrompt);
+	MessagesArray.Add(MakeShared<FJsonValueObject>(SystemMsg));
 
+	// 2. Build the live game context
+	FString GameContext;
 	if (UWorld* World = GetWorld())
 	{
 		if (UGameInstance* GI = World->GetGameInstance())
 		{
 			if (UGameStateManager* State = GI->GetSubsystem<UGameStateManager>())
 			{
-				// Game state goes at the END of the prompt, closest to the player's question
-				FullSystemPrompt += TEXT("\n\n");
-				FullSystemPrompt += State->BuildContextString();
-				FullSystemPrompt += TEXT("\nBase your answer on this game state. Only mention rooms, items and objectives that appear in it or in your instructions.");
+				GameContext = State->BuildContextString();
+				GameContext += FString::Printf(
+					TEXT("Her next task: %s\nOnly mention her next task if she asks what to do or asks for help. Otherwise, just answer her question."),
+					*State->GetNextStep());
 			}
 		}
 	}
 
-	UE_LOG(LogTemp, Log, TEXT("LLMConnector system prompt:\n%s"), *FullSystemPrompt);
-	// Add system prompt
-	TSharedPtr<FJsonObject> SystemMsg = MakeShared<FJsonObject>();
-	SystemMsg->SetStringField(TEXT("role"), TEXT("system"));
-	SystemMsg->SetStringField(TEXT("content"), SystemPrompt);
-	MessagesArray.Add(MakeShared<FJsonValueObject>(SystemMsg));
-
-	// Add conversation history from the dialogue widget
+	// 3. Conversation history. The game context is attached ONLY to the latest player message,
+	//    so it is the last thing the model reads before answering.
 	const TArray<FConversationMessage>& History = DialogueWidget->GetHistory();
-	for (const FConversationMessage& Msg : History)
+	for (int32 i = 0; i < History.Num(); ++i)
 	{
+		const FConversationMessage& Msg = History[i];
+		FString Content = Msg.Content;
+
+		const bool bIsLatestPlayerMessage = (i == History.Num() - 1) && Msg.bIsPlayer;
+		if (bIsLatestPlayerMessage && !GameContext.IsEmpty())
+		{
+			Content = GameContext + TEXT("\n\nDr. Voss says: ") + Msg.Content;
+			UE_LOG(LogTemp, Log, TEXT("LLMConnector latest message:\n%s"), *Content);
+		}
+
 		TSharedPtr<FJsonObject> HistoryMsg = MakeShared<FJsonObject>();
 		HistoryMsg->SetStringField(TEXT("role"), Msg.Speaker);   // "user" or "assistant"
-		HistoryMsg->SetStringField(TEXT("content"), Msg.Content);
+		HistoryMsg->SetStringField(TEXT("content"), Content);
 		MessagesArray.Add(MakeShared<FJsonValueObject>(HistoryMsg));
 	}
 
@@ -138,27 +145,14 @@ FString ULLMConnector::BuildRequestJSON(const FString& SystemPrompt, UDialogueWi
 	RootObject->SetNumberField(TEXT("max_tokens"), MaxTokens);
 	RootObject->SetBoolField(TEXT("stream"), false);
 
-	// Serialize to string
 	FString OutputString;
 	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutputString);
 	FJsonSerializer::Serialize(RootObject.ToSharedRef(), Writer);
-
 	return OutputString;
 }
-
 FString ULLMConnector::ParseResponse(const FString& ResponseBody) const
 {
-	// Parse the OpenAI-compatible response format:
-	// {
-	//   "choices": [
-	//     {
-	//       "message": {
-	//         "role": "assistant",
-	//         "content": "Hello! I am Atlas..."
-	//       }
-	//     }
-	//   ]
-	// }
+
 
 	TSharedPtr<FJsonObject> RootObject;
 	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(ResponseBody);
